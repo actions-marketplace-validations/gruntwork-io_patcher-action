@@ -4,10 +4,8 @@ on:
   workflow_call:
     secrets:
       PIPELINES_READ_TOKEN:
-        required: true
         description: "Token used to download Patcher binaries from Gruntwork repositories and read dependency info from Gruntwork module repositories. Needs read access to gruntwork-io repos and your infrastructure repos."
       PR_CREATE_TOKEN:
-        required: true
         description: "Token used to push changes and create Pull Requests. Needs write access to your infrastructure repository."
     inputs:
       runner:
@@ -49,7 +47,7 @@ on:
       pull_request_branch:
         description: "Branch for Pull Requests. Defaults to 'patcher-updates' (or 'patcher-updates-<dependency-ID>' when dependency is set)."
         type: string
-        default: ""
+        default: "patcher-updates"
       pull_request_title:
         description: "Title of the Pull Request."
         type: string
@@ -98,6 +96,10 @@ on:
         description: "Ref (tag or branch) for pipelines-actions."
         type: string
         default: "v4.3.0"
+      use_customer_token_for_modules:
+        description: "forces use of customer org token for modules"
+        type: string
+        default: false
     outputs:
       spec:
         description: "Upgrade specification JSON produced by patcher report."
@@ -114,13 +116,12 @@ jobs:
       spec: ${{ steps.run-report.outputs.spec }}
       has_dependencies: ${{ steps.run-report.outputs.has_dependencies }}
     steps:
-      - name: Checkout pipelines-credentials
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Checkout Pipelines Credentials
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
         with:
+          path: ./.pipelines-credentials
           repository: ${{ inputs.pipelines_credentials_repo }}
           ref: ${{ inputs.pipelines_credentials_ref }}
-          token: ${{ secrets.PIPELINES_READ_TOKEN }}
-          path: .pipelines-credentials
 
       - name: Fetch Gruntwork Read Token
         id: gruntwork-read-token
@@ -198,7 +199,7 @@ jobs:
       - name: Run patcher report
         id: run-report
         env:
-          GITHUB_OAUTH_TOKEN: ${{ steps.gruntwork-read-token.outputs.PIPELINES_TOKEN }}
+          GITHUB_OAUTH_TOKEN: ${{ inputs.use_customer_token_for_modules == false && steps.gruntwork-read-token.outputs.PIPELINES_TOKEN || steps.org-read-token.outputs.PIPELINES_TOKEN }}
           GIT_AUTHOR_NAME: ${{ inputs.commit_author_name }}
           GIT_AUTHOR_EMAIL: ${{ inputs.commit_author_email }}
           PATCHER_TELEMETRY_ID: "GHAction-${{ github.repository }}"
@@ -260,7 +261,7 @@ jobs:
       - name: Run patcher update
         if: ${{ inputs.skip_update == false && steps.run-report.outputs.has_dependencies == 'true' }}
         env:
-          GITHUB_OAUTH_TOKEN: ${{ steps.gruntwork-read-token.outputs.PIPELINES_TOKEN }}
+          GITHUB_OAUTH_TOKEN: ${{ inputs.use_customer_token_for_modules == false && steps.gruntwork-read-token.outputs.PIPELINES_TOKEN || steps.org-read-token.outputs.PIPELINES_TOKEN }}
           GITHUB_PUBLISH_TOKEN: ${{ steps.pr-create-token.outputs.PIPELINES_TOKEN }}
           GIT_AUTHOR_NAME: ${{ inputs.commit_author_name }}
           GIT_AUTHOR_EMAIL: ${{ inputs.commit_author_email }}
